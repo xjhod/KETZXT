@@ -15,6 +15,7 @@ import {
   Cell,
 } from 'recharts';
 import { useProgressStore } from '../store/useProgressStore';
+import CheckinRecord from '../components/CheckinRecord';
 
 type TimeRange = 'today' | 'week' | 'month' | 'all';
 
@@ -256,10 +257,13 @@ export default function StatisticsPage() {
 
   if (answerRecords.length === 0) {
     return (
-      <div className="text-center py-20">
-        <div className="text-6xl mb-4">📊</div>
-        <h2 className="text-xl font-semibold text-gray-600 dark:text-gray-300 mb-2">暂无学习数据</h2>
-        <p className="text-gray-400">完成练习后，这里会显示你的学习统计</p>
+      <div className="space-y-6">
+        <CheckinRecord />
+        <div className="text-center py-12">
+          <div className="text-5xl mb-3">📊</div>
+          <h2 className="text-xl font-semibold text-gray-600 dark:text-gray-300 mb-2">暂无学习数据</h2>
+          <p className="text-gray-400">完成练习后，这里会显示你的学习统计</p>
+        </div>
       </div>
     );
   }
@@ -301,6 +305,9 @@ export default function StatisticsPage() {
           </div>
         </div>
       )}
+
+      {/* 打卡记录：查验哪天没打卡 + 每天对错汇总 */}
+      <CheckinRecord />
 
       {/* 总统计卡片 */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
