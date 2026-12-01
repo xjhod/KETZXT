@@ -22,6 +22,7 @@ import { cloud } from './cloud';
 import { upsertCloudUser } from './auth';
 import { rehydrateAllStores } from '../store/rehydrateStores';
 import { CLOUD_ENDPOINT, CLOUD_PUBLISHABLE_KEY } from '../config/cloud';
+import { withSessionLock, type LockStorage } from './sessionLock';
 
 const SIGNED_IN_KEY = 'ket-cloud-signed-in';
 const LINKED_UID_KEY = 'ket-cloud-linked-uid';
@@ -583,7 +584,16 @@ export async function restoreCloudSession(): Promise<boolean> {
     return false;
   }
 
-  const existing = await getCloudSession();
+  // 跨标签页互斥地读取/续期会话：桌面 PWA 每次点击新开页面时，多个标签页
+  // 会在启动瞬间同时走到这里。若各自的 access token 都临近过期，会并发用同一
+  // 个轮换制 refresh token 续期，互相把对方踢成 invalid_grant 并清空共享会话槽
+  // （表现：本地仍显示已登录、云端却掉线）。加锁后先到者续期并写回新 token，
+  // 后者读到的是已续好的新会话，不再重复续期。
+  const existing = await withSessionLock(
+    () => getCloudSession(),
+    window.localStorage as LockStorage,
+    window.navigator,
+  );
   if (existing) {
     await finishCloudSignIn(existing);
     return true;

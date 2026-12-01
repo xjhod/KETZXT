@@ -163,8 +163,15 @@ export default defineConfig({
         orientation: 'portrait',
         // scope / start_url 必须与 base 路径一致，否则 Service Worker 注册范围不对，
         // PWA 装到桌面后打不开（旧版硬编码 /KETZXT/，迁到 WorkBuddy 根路径会失效）
+        // scope 只能是纯路径（PWA 规范不允许带 query），保持 BASE_PATH。
+        //
+        // start_url 必须带 sharecode：线上是分享门保护的站点，裸路径（无 sharecode）
+        // 实测返回 403「链接不完整」页；只有带 ?sharecode= 才是真正的应用页。
+        // 桌面图标按 start_url 打开，若不带 sharecode 就会：① 打开 403 页；
+        // ② 与用户正在用的 ?sharecode= 页 URL 不一致 → 每次点击新开一个页面。
+        // GitHub Pages 备用部署忽略该 query，无副作用。
         scope: BASE_PATH,
-        start_url: BASE_PATH,
+        start_url: `${BASE_PATH}?sharecode=ILJMMGGVHE`,
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],

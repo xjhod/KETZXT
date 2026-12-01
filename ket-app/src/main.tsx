@@ -2,6 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
+import { ensureShareCode } from './utils/sharecode'
+
+// ========== 分享门 sharecode 兜底（最优先）==========
+// 桌面图标的旧 start_url / 裸域名访问会落到无 sharecode 的 URL（线上返回 403）。
+// 在任何 fetch（含下面的缓存自愈探针）与 App 挂载之前静默补上，
+// 让会话恢复与后续 API 都在规范的带码 URL 下进行。
+ensureShareCode();
 
 // ========== 全局运行时错误捕获 ==========
 // 加在入口处，在任何模块加载之前生效
