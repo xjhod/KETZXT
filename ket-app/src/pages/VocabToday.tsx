@@ -27,6 +27,7 @@ import {
   buildTodayQueue,
   buildPassage,
   buildMeaningOptions,
+  findNextThemeWithFresh,
   isDictationCorrect,
   DAILY_NEW_OPTIONS,
   DAILY_REVIEW_OPTIONS,
@@ -1098,6 +1099,12 @@ export default function VocabToday({ onBack }: { onBack: () => void }) {
     [words, activeThemeId, today, dailyNew, dailyReview]
   );
 
+  // 当前主题新词学完后，提示下一个可学的主题（一键切换，绝不自动跳）
+  const nextTheme = useMemo(
+    () => (preview.freshRemaining === 0 ? findNextThemeWithFresh(words, activeThemeId) : null),
+    [preview.freshRemaining, words, activeThemeId]
+  );
+
   const recordOne = (item: VocabQueueItem, correct: boolean, phaseName: 'review' | 'learn') => {
     const outcome = recordDictation(item.word.id, item.themeId, item.analysis.route, correct, today);
     setStats((s) => ({
@@ -1190,6 +1197,20 @@ export default function VocabToday({ onBack }: { onBack: () => void }) {
             ))}
           </select>
 
+          {nextTheme && (
+            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl">
+              <p className="text-sm text-blue-800 mb-2">
+                「{theme.nameZh}」的新词已学完。下一个可学：{nextTheme.icon} {nextTheme.themeZh}（还剩 {nextTheme.freshCount} 词）
+              </p>
+              <button
+                onClick={() => setCurrentTheme(nextTheme.themeId)}
+                className="px-4 py-2 bg-blue-600 text-white text-sm rounded-lg active:bg-blue-700"
+              >
+                切换到「{nextTheme.themeZh}」→
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3 mb-2">
             <label className="block">
               <span className="block text-xs text-gray-500 mb-1">每日新词</span>
@@ -1216,13 +1237,15 @@ export default function VocabToday({ onBack }: { onBack: () => void }) {
 
           {noWork ? (
             <div>
-              <p className="text-sm text-gray-600 mb-3">今天没有到期复习，这个主题的新词也学完了。换一个主题继续，或去自由练习。</p>
+              <p className="text-sm text-gray-600 mb-3">
+                今天没有到期复习，这个主题的新词也学完了。{nextTheme ? '用上面的按钮切换主题，' : '换一个主题，'}或去自由练习。
+              </p>
             </div>
           ) : (
             <button onClick={start} className="btn-primary w-full">开始今日学习 →</button>
           )}
           <p className="text-xs text-gray-400 mt-3">
-            每个新词按 5 步走：只听 → 辨音 → 看形（含拼读规律）→ 挂义（含选意思）→ 听写；写对之后可以再用这个词写一句英文（可跳过）。听写仍是唯一掌握证据，写句子只作记录。间隔 0/1/3/7/15 天与上面的每日词量都是工程默认值，不是「最优记忆参数」。
+            每个新词按 5 步走：只听 → 辨音 → 看形（含拼读规律）→ 挂义（含选意思）→ 听写；写对之后可以再用这个词写一句英文（可跳过）。听写仍是唯一掌握证据，写句子只作记录。答对按 1/3/7/15 天升盒、答错隔天再来（错词冷却）；这些间隔与上面的每日词量都是工程默认值，不是「最优记忆参数」。
           </p>
         </div>
         {theme && (

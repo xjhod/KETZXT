@@ -1,7 +1,7 @@
 // ========== 词汇每日队列（纯函数，可 Node 校验）==========
 //
 // 定稿口径：
-//   · 复习优先、固定 8 题，按 dueAt 全局排序（天然跨主题），再交错打散
+//   · 复习优先、固定 8 题，按「逾期→最久没复习」公平排序（天然跨主题），再交错打散
 //   · 当前主题新词 6 个，按词表顺序取（不是随机，保证能续学）
 //   · 提示按盒撤除：Box1/2 只给首字母+字母数（默认不给字形，需主动点开），
 //     Box3/4 给音标+播放，Box5 什么都不给。一律不显示可拼出整个词的字母块，避免照抄
@@ -106,6 +106,27 @@ export function hintLevelFor(box: VocabBox): VocabHintLevel {
   return 3;
 }
 
+/**
+ * 复习公平排序（2026-12-07）。
+ * 旧口径 dueAt → box → wrong 会让错词（box 小、wrong 大）永远抢到队首，
+ * 到期池超过每日上限时把其余词饿死——孩子看到的就是「翻来覆去那几个词」。
+ * 新口径加入 lastSeen 公平轴：同等逾期下，最久没复习的先来；被选中的词
+ * 当天 lastSeen 更新，次日自然沉到队尾，形成轮转。
+ * 顺序：逾期越久 → 越久没复习 → 盒子越小 → 错次越多 → wordId（稳定打破平局）。
+ */
+export function compareDueForReview(a: VocabWordProgress, b: VocabWordProgress): number {
+  const byDue = a.dueAt.localeCompare(b.dueAt);
+  if (byDue !== 0) return byDue;
+  // lastSeen 为空视为「从未复习」，排最前（空串字典序最小）
+  const byLastSeen = (a.lastSeen ?? '').localeCompare(b.lastSeen ?? '');
+  if (byLastSeen !== 0) return byLastSeen;
+  const byBox = a.box - b.box;
+  if (byBox !== 0) return byBox;
+  const byWrong = b.wrong - a.wrong;
+  if (byWrong !== 0) return byWrong;
+  return a.wordId.localeCompare(b.wordId);
+}
+
 function toItem(
   meta: { word: Word; themeId: string; themeZh: string },
   kind: 'review' | 'new',
@@ -189,13 +210,13 @@ export function buildTodayQueue(input: {
   const dailyNew = clampDailyCount(input.dailyNew, NEW_PER_DAY, DAILY_NEW_OPTIONS);
   const dailyReview = clampDailyCount(input.dailyReview, REVIEW_PER_DAY, DAILY_REVIEW_OPTIONS);
 
-  // ---- 复习：全局到期，先按 dueAt（逾期越久越优先），再按盒子小优先 ----
+  // ---- 复习：全局到期，公平轮转（见 compareDueForReview 注释）----
   // 排除入场测残留词：它们没被真正学过，不该出现在复习队列里。
   const due = Object.values(words)
     .filter((p) => p.status !== 'new' && p.dueAt <= today)
     .filter((p) => !isPlacementRemnant(p))
     .filter((p) => wordIndex.has(p.wordId))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.box - b.box || b.wrong - a.wrong);
+    .sort(compareDueForReview);
   const review = interleave(
     due.slice(0, dailyReview).map((p) => toItem(wordIndex.get(p.wordId)!, 'review', p))
   );
@@ -225,6 +246,37 @@ export function buildTodayQueue(input: {
     dailyReview,
     today,
   };
+}
+
+export interface NextThemeSuggestion {
+  themeId: string;
+  themeZh: string;
+  icon: string;
+  freshCount: number;
+}
+
+/**
+ * 找下一个还有未学词的主题（从当前主题之后按 allThemes 顺序循环一圈）。
+ * 当前主题新词学完后用于提示「一键切换」，不自动跳——孩子可以留在原主题继续复习。
+ * 与 buildTodayQueue 的新词判定同口径：未学 = 无记录 / status=new / 入场测残留。
+ */
+export function findNextThemeWithFresh(
+  words: Record<string, VocabWordProgress>,
+  currentThemeId: string
+): NextThemeSuggestion | null {
+  const idx = Math.max(0, allThemes.findIndex((t) => t.id === currentThemeId));
+  for (let step = 1; step <= allThemes.length; step++) {
+    const t = allThemes[(idx + step) % allThemes.length];
+    let freshCount = 0;
+    for (const w of t.words) {
+      const p = words[w.id];
+      if (!p || p.status === 'new' || isPlacementRemnant(p)) freshCount++;
+    }
+    if (freshCount > 0) {
+      return { themeId: t.id, themeZh: t.nameZh, icon: t.icon, freshCount };
+    }
+  }
+  return null;
 }
 
 export function themeCounts(theme: VocabularyTheme, words: Record<string, VocabWordProgress>, today: string): ThemeCounts {

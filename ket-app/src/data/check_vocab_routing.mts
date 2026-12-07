@@ -22,7 +22,7 @@ import {
   isDictationCorrect, REVIEW_PER_DAY, NEW_PER_DAY,
   buildMeaningOptions, clampDailyCount, DAILY_NEW_OPTIONS, DAILY_REVIEW_OPTIONS,
 } from '../utils/vocabSession';
-import { applyDictation, emptyProgress, addDays } from '../utils/vocabSchedule';
+import { applyDictation, emptyProgress, addDays, WRONG_COOLDOWN_DAYS } from '../utils/vocabSchedule';
 import { buildContextQuestions, blankSentence } from '../utils/contextQuestions';
 
 const words: Word[] = allThemes.flatMap((t) => t.words);
@@ -259,7 +259,7 @@ if (ctxByTheme.length !== 22 || ctxByTheme.some(([, n]) => n < 5)) failures.push
 if (!blankSentence(words.find((w) => w.en === 'mother')!)) failures.push('blankSentence sanity failed');
 if (!isDictationCorrect('  Mother ', 'mother') || isDictationCorrect('mothre', 'mother')) failures.push('dictation normalize failed');
 if (!trail.some((t) => t.includes('mastered'))) failures.push('mastery never reached after spaced correct answers');
-if (wrong.boxAfter !== 1 || wrong.next.streak !== 0 || wrong.next.dueAt !== day) failures.push('wrong-answer reset failed');
+if (wrong.boxAfter !== 1 || wrong.next.streak !== 0 || wrong.next.dueAt !== addDays(day, WRONG_COOLDOWN_DAYS)) failures.push('wrong-answer reset failed');
 if (addDays('2026-11-30', 1) !== '2026-12-01') failures.push('addDays month boundary failed');
 if (byRoute.A.length + byRoute.B.length + byRoute.C.length !== words.length) failures.push('route total mismatch');
 if (notRestorable.length) failures.push('chunks not restorable: ' + notRestorable.slice(0, 5).map((a) => a.en).join(','));

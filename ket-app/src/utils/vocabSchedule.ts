@@ -3,8 +3,15 @@
 // 而不是只靠 TypeScript 编译通过（vite/esbuild 不做类型检查，编译通过掩盖不了逻辑错）。
 import type { VocabBox, VocabRoute, VocabWordProgress, VocabWordStatus } from '../types';
 
-/** 各盒子的复习间隔（天）。Box 1 答错当天再来；Box 5 掌握后 15 天回看 */
+/** 各盒子的复习间隔（天）。答错走 WRONG_COOLDOWN_DAYS 隔天再来；Box 5 掌握后 15 天回看 */
 export const BOX_INTERVAL_DAYS: Record<VocabBox, number> = { 1: 0, 2: 1, 3: 3, 4: 7, 5: 15 };
+/**
+ * 错词冷却（2026-12-07）：答错掉回 Box 1 后不再当天到期。
+ * 旧逻辑 dueAt=今天 → 错词永远排在到期池最前面，把其它到期词挤到排不上（饿死）。
+ * 冷却 1 天让它退到队尾，配合复习排序的 lastSeen 公平轴，形成自然轮转。
+ * 注意：只作用于「答错」路径，BOX_INTERVAL_DAYS 常量表保持不变（语法调度与之对齐）。
+ */
+export const WRONG_COOLDOWN_DAYS = 1;
 export const MASTER_STREAK = 2;
 export const MASTER_MIN_DAYS = 7;
 
@@ -62,7 +69,8 @@ export interface DictationOutcome {
 
 /**
  * 一次听写后的状态转移。
- * 答对升一盒（上限 5），答错回 Box 1、连续正确清零、当天重新到期。
+ * 答对升一盒（上限 5），按盒子间隔排下次到期；
+ * 答错回 Box 1、连续正确清零，但到期日退到「明天」（错词冷却，避免当天霸屏）。
  * 掌握 = Box 5 + 连续 2 次听写正确 + 距首次学习 ≥ 7 天。
  */
 export function applyDictation(
@@ -78,10 +86,11 @@ export function applyDictation(
     correct && boxAfter === 5 && streak >= MASTER_STREAK &&
     daysBetween(firstLearnedAt, today) >= MASTER_MIN_DAYS;
   const status: VocabWordStatus = mastered ? 'mastered' : 'learning';
+  const interval = correct ? BOX_INTERVAL_DAYS[boxAfter] : WRONG_COOLDOWN_DAYS;
   const next: VocabWordProgress = {
     ...prev,
     box: boxAfter,
-    dueAt: addDays(today, BOX_INTERVAL_DAYS[boxAfter]),
+    dueAt: addDays(today, interval),
     streak,
     right: prev.right + (correct ? 1 : 0),
     wrong: prev.wrong + (correct ? 0 : 1),
