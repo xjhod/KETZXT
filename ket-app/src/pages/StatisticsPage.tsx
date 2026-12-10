@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { useProgressStore } from '../store/useProgressStore';
 import CheckinRecord from '../components/CheckinRecord';
+import UsageReport from '../components/UsageReport';
 
 type TimeRange = 'today' | 'week' | 'month' | 'all';
 
@@ -258,6 +259,7 @@ export default function StatisticsPage() {
   if (answerRecords.length === 0) {
     return (
       <div className="space-y-6">
+        <UsageReport />
         <CheckinRecord />
         <div className="text-center py-12">
           <div className="text-5xl mb-3">📊</div>
@@ -292,6 +294,9 @@ export default function StatisticsPage() {
           ))}
         </div>
       </div>
+
+      {/* 使用报告：家长视角的全周期汇总（放在最前，一眼看清） */}
+      <UsageReport />
 
       {/* 学习连续天数徽章 */}
       {learningStreak > 0 && (

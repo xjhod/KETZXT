@@ -44,6 +44,21 @@ export interface MonthSummary {
   accuracy: number;      // 0-100 整数
 }
 
+/** 全周期使用汇总（家长视角：一段时间用了多久、做了多少、对错如何） */
+export interface PeriodReport {
+  rangeStart: string;       // 首次学习日
+  rangeEnd: string;         // 今天
+  spanDays: number;         // 从首次到今天的自然天数（含首尾）
+  studiedDays: number;      // 有学习行为的天数
+  missedDays: number;       // 期间完全没学的天数（不含今天）
+  total: number;            // 做题总数
+  correct: number;          // 答对总数
+  wrong: number;            // 答错总数
+  accuracy: number;         // 0-100 整数
+  avgPerStudiedDay: number; // 每个学习日平均做题数（保留 1 位小数）
+  byModule: Record<string, { total: number; correct: number; wrong: number; accuracy: number }>;
+}
+
 export interface CheckinContext {
   statsByDay: Record<string, DailyStats>;
   checkinSet: Set<string>;
@@ -195,5 +210,61 @@ export function summarizeMonth(year: number, month: number, ctx: CheckinContext)
     correct,
     wrong,
     accuracy: total > 0 ? Math.round((correct / total) * 100) : 0,
+  };
+}
+
+/**
+ * 全周期使用汇总：从首次学习日到今天。
+ * 学习天数按“当天有答题 或 语法打卡”计；缺卡不含今天（当天未结束）。
+ * 分科对错从 statsByDay.byModule 汇总，合计恒等于 total/correct/wrong。
+ */
+export function summarizePeriod(ctx: CheckinContext): PeriodReport {
+  let total = 0, correct = 0, wrong = 0;
+  const byModule: PeriodReport['byModule'] = {};
+  const days = Object.values(ctx.statsByDay);
+  for (const day of days) {
+    total += day.total;
+    correct += day.correct;
+    wrong += day.wrong;
+    for (const [mod, stat] of Object.entries(day.byModule)) {
+      const m = byModule[mod] ?? (byModule[mod] = { total: 0, correct: 0, wrong: 0, accuracy: 0 });
+      m.total += stat.correct + stat.wrong;
+      m.correct += stat.correct;
+      m.wrong += stat.wrong;
+    }
+  }
+  for (const m of Object.values(byModule)) {
+    m.accuracy = m.total > 0 ? Math.round((m.correct / m.total) * 100) : 0;
+  }
+
+  // 学习天数 = 有答题的日子 ∪ 语法打卡日（都必须在统计范围内）
+  const studied = new Set<string>([
+    ...Object.entries(ctx.statsByDay).filter(([, s]) => s.total > 0).map(([k]) => k),
+    ...ctx.checkinSet,
+  ].filter((k) => k >= ctx.rangeStart && k <= ctx.rangeEnd));
+
+  // 缺卡天数 = 区间内未学习的天数，排除今天和今天之后
+  const lastCheckable = addDaysKey(ctx.rangeEnd, -1);
+  let missed = 0;
+  let cur = ctx.rangeStart;
+  for (let i = 0; i < 5000 && cur <= lastCheckable; i++) {
+    if (!studied.has(cur)) missed += 1;
+    cur = addDaysKey(cur, 1);
+  }
+
+  const spanDays = Math.max(1, Math.round((parseDateKey(ctx.rangeEnd).getTime() - parseDateKey(ctx.rangeStart).getTime()) / 86400000) + 1);
+
+  return {
+    rangeStart: ctx.rangeStart,
+    rangeEnd: ctx.rangeEnd,
+    spanDays,
+    studiedDays: studied.size,
+    missedDays: missed,
+    total,
+    correct,
+    wrong,
+    accuracy: total > 0 ? Math.round((correct / total) * 100) : 0,
+    avgPerStudiedDay: studied.size > 0 ? Math.round((total / studied.size) * 10) / 10 : 0,
+    byModule,
   };
 }
