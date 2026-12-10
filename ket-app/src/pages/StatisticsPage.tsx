@@ -17,6 +17,11 @@ import {
 import { useProgressStore } from '../store/useProgressStore';
 import CheckinRecord from '../components/CheckinRecord';
 import UsageReport from '../components/UsageReport';
+import {
+  buildRecentDailyModuleCounts,
+  buildRecentDailySeries,
+  buildWeeklyModuleTrend,
+} from '../utils/trendUtils';
 
 type TimeRange = 'today' | 'week' | 'month' | 'all';
 
@@ -91,56 +96,31 @@ export default function StatisticsPage() {
     return streak;
   }, [answerRecords]);
 
-  // 按日期统计答题数
-  const dailyData = useMemo(() => {
-    const map = new Map<string, Record<string, number>>();
+  // 每日答题数（最近 14 天；固定日期窗口，不受记录顺序影响）
+  const dailyData = useMemo(
+    () => buildRecentDailyModuleCounts(filteredRecords, Object.keys(MODULE_NAMES), 14),
+    [filteredRecords]
+  );
 
-    filteredRecords.forEach((r) => {
-      const date = new Date(r.answeredAt).toLocaleDateString('zh-CN', {
-        month: 'short',
-        day: 'numeric',
-      });
-      if (!map.has(date)) {
-        map.set(date, { vocabulary: 0, grammar: 0, reading: 0, listening: 0, speaking: 0 });
-      }
-      const entry = map.get(date)!;
-      const key = r.module as string;
-      if (key in entry) {
-        entry[key]++;
-      }
+  // 正确率趋势（最近 14 天；空日为 null，不把「没练」显示成 0%）
+  const accuracyData = useMemo(
+    () => buildRecentDailySeries(filteredRecords, 14),
+    [filteredRecords]
+  );
+
+  // 分科正确率趋势：最近 8 个自然周，独立于上方时间筛选（筛选到「今天」时周趋势不会变空）
+  const moduleTrend = useMemo(
+    () => buildWeeklyModuleTrend(answerRecords, { weeks: 8, modules: Object.keys(MODULE_NAMES) }),
+    [answerRecords]
+  );
+  const trendRows = useMemo(() => {
+    return moduleTrend.labels.map((week, i) => {
+      const row: Record<string, string | number | null> = { week };
+      for (const m of moduleTrend.modules) row[m.module] = m.points[i].accuracy;
+      return row;
     });
-
-    return Array.from(map.entries())
-      .map(([date, data]) => ({ date, ...data }))
-      .slice(-14) // 最近14天
-      .reverse();
-  }, [filteredRecords]);
-
-  // 正确率趋势
-  const accuracyData = useMemo(() => {
-    const map = new Map<string, { correct: number; total: number }>();
-
-    filteredRecords.forEach((r) => {
-      const date = new Date(r.answeredAt).toLocaleDateString('zh-CN', {
-        month: 'short',
-        day: 'numeric',
-      });
-      if (!map.has(date)) {
-        map.set(date, { correct: 0, total: 0 });
-      }
-      const entry = map.get(date)!;
-      entry.total++;
-      if (r.isCorrect) entry.correct++;
-    });
-
-    return Array.from(map.entries())
-      .map(([date, { correct, total }]) => ({
-        date,
-        accuracy: total > 0 ? Math.round((correct / total) * 100) : 0,
-      }))
-      .slice(-14)
-      .reverse();
-  }, [filteredRecords]);
+  }, [moduleTrend]);
+  const activeTrends = moduleTrend.modules.filter((m) => m.points.some((p) => p.total > 0));
 
   // 模块分布
   const moduleDistribution = useMemo(() => {
@@ -396,11 +376,11 @@ export default function StatisticsPage() {
 
       {/* 每日答题数趋势 */}
       <div className="card p-6">
-        <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">每日答题数</h2>
+        <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">每日答题数（最近 14 天）</h2>
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={dailyData}>
             <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" />
+            <XAxis dataKey="label" />
             <YAxis />
             <Tooltip />
             <Legend />
@@ -413,13 +393,13 @@ export default function StatisticsPage() {
         </ResponsiveContainer>
       </div>
 
-      {/* 正确率趋势 */}
+      {/* 正确率趋势（全部科目混合） */}
       <div className="card p-6">
-        <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">正确率趋势</h2>
+        <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">正确率趋势（最近 14 天 · 全部科目）</h2>
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={accuracyData}>
             <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" />
+            <XAxis dataKey="label" />
             <YAxis domain={[0, 100]} />
             <Tooltip />
             <Legend />
@@ -429,9 +409,75 @@ export default function StatisticsPage() {
               name="正确率 (%)"
               stroke="#10b981"
               strokeWidth={2}
+              connectNulls
             />
           </LineChart>
         </ResponsiveContainer>
+        <p className="mt-2 text-[11px] text-gray-400">这是所有科目混在一起的曲线；科目结构变化会影响它，看单科进步请看下方「分科正确率趋势」。</p>
+      </div>
+
+      {/* 分科正确率趋势：每科一条线 + 近4周/前4周升降摘要 */}
+      <div className="card p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">分科正确率趋势</h2>
+          <span className="text-xs text-gray-400">最近 8 周（自然周）· 不受上方时间筛选影响</span>
+        </div>
+        {activeTrends.length === 0 ? (
+          <p className="text-sm text-gray-400 py-6 text-center">还没有作答记录，完成练习后这里会显示各科趋势。</p>
+        ) : (
+          <>
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={trendRows}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="week" />
+                <YAxis domain={[0, 100]} />
+                <Tooltip />
+                <Legend />
+                {activeTrends.map((m) => (
+                  <Line
+                    key={m.module}
+                    type="monotone"
+                    dataKey={m.module}
+                    name={MODULE_NAMES[m.module]}
+                    stroke={MODULE_COLORS[m.module]}
+                    strokeWidth={2}
+                    dot={false}
+                    connectNulls
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+              {activeTrends.map((m) => {
+                const s = m.summary;
+                const trendText =
+                  s.direction === 'up' ? `↑ 上升 ${s.delta} 个百分点` :
+                  s.direction === 'down' ? `↓ 下降 ${Math.abs(s.delta)} 个百分点` :
+                  s.direction === 'flat' ? '→ 基本持平' : '数据不足';
+                const tone =
+                  s.direction === 'up' ? 'text-green-600 dark:text-green-400' :
+                  s.direction === 'down' ? 'text-red-500 dark:text-red-400' :
+                  'text-gray-500 dark:text-gray-400';
+                return (
+                  <div key={m.module} className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2">
+                    <span className="text-sm font-medium shrink-0" style={{ color: MODULE_COLORS[m.module] }}>
+                      {MODULE_NAMES[m.module]}
+                    </span>
+                    <span className={`text-xs ${tone} whitespace-nowrap`}>{trendText}</span>
+                    <span className="text-[11px] text-gray-400 whitespace-nowrap">
+                      {s.recentAccuracy === null || s.earlierAccuracy === null
+                        ? `近4周 ${s.recentTotal}题 / 前4周 ${s.earlierTotal}题`
+                        : `前4周 ${s.earlierAccuracy}% → 近4周 ${s.recentAccuracy}%`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-[11px] text-gray-400 leading-relaxed">
+              判读：近 4 周对比前 4 周，变化达到 5 个百分点才算上升或下降；单侧不足 5 题显示「数据不足」。空周按「没练」处理，不计入 0%。
+            </p>
+          </>
+        )}
       </div>
 
       {/* 模块分布 */}
